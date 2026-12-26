@@ -46,11 +46,21 @@ def _safe_vendor_cache():
     return base
 
 
+def _matches_crc(path, crc):
+    """True if ``path`` exists and its contents have this CRC-32."""
+    import zlib
+    try:
+        with open(path, "rb") as f:
+            return zlib.crc32(f.read()) == crc
+    except OSError:
+        return False
+
+
 def _extract_vendor_from_zip(zip_path):
     """Extract bundled vendor/ from the plugin zip to a cache dir, add to path.
 
     Calibre loads plugins from the zip in memory, so an in-zip ``vendor/`` can't
-    be placed on ``sys.path`` directly. We extract it once to a user-private dir
+    be placed on ``sys.path`` directly. We extract it to a user-private dir
     (see :func:`_safe_vendor_cache`). Returns the cache dir, or None if there is
     nothing to extract / no safe location.
     """
@@ -76,9 +86,13 @@ def _extract_vendor_from_zip(zip_path):
                 if not os.path.realpath(target).startswith(cache_root + os.sep):
                     continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                if not os.path.exists(target):
-                    with z.open(m) as src, open(target, "wb") as dst:
-                        dst.write(src.read())
+                # Replace files that differ, so plugin updates also update the
+                # bundled libraries (including the CA certificates).
+                if not _matches_crc(target, z.getinfo(m).CRC):
+                    partial = "%s.%d.tmp" % (target, os.getpid())
+                    with open(partial, "wb") as dst:
+                        dst.write(z.read(m))
+                    os.replace(partial, target)
     except Exception:
         return None
     if cache not in sys.path:
@@ -91,7 +105,7 @@ class ShelfBridgePlugin(InterfaceActionBase):
     description = 'Export your Calibre library to reading-tracker services'
     supported_platforms = ['windows', 'osx', 'linux']
     author = 'Kayla Ehman'
-    version = (0, 1, 4)
+    version = (0, 1, 5)
     minimum_calibre_version = (6, 0, 0)
     actual_plugin = 'calibre_plugins.shelf_bridge.main:ShelfBridgeAction'
 

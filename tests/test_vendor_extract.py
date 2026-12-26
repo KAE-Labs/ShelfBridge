@@ -57,3 +57,21 @@ def test_no_extraction_without_safe_cache(tmp_path, monkeypatch):
         sys.path[:] = saved
 
     assert result is None                            # refuses rather than using an unsafe dir
+
+
+def test_update_replaces_outdated_files(tmp_path, monkeypatch):
+    """A new plugin version must not keep running the old bundled libraries."""
+    sb = _load_init()
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(sb, "_safe_vendor_cache", lambda: str(cache))
+    zpath = tmp_path / "plugin.zip"
+    saved = list(sys.path)
+    try:
+        for content in (b"old certificates", b"new certificates"):
+            with zipfile.ZipFile(zpath, "w") as z:
+                z.writestr("vendor/certifi/cacert.pem", content)
+            assert sb._extract_vendor_from_zip(str(zpath)) == str(cache)
+            assert (cache / "certifi" / "cacert.pem").read_bytes() == content
+    finally:
+        sys.path[:] = saved
+    assert [p.name for p in (cache / "certifi").iterdir()] == ["cacert.pem"]
