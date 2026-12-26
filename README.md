@@ -179,6 +179,16 @@ See [SECURITY.md](SECURITY.md) for details and how to report issues.
 
 - Calibre 6.0 or newer (PyQt5 on 6.x, PyQt6 on 7.x — both supported).
 
+The plugin's own code uses only the Python standard library plus `keyring`
+(secure token storage) and `certifi`. Those and their transitive dependencies
+are bundled into `vendor/`, which is built reproducibly from the pinned
+[`requirements-vendor.txt`](requirements-vendor.txt):
+
+```bash
+python scripts/vendor.py         # rebuild vendor/ from the manifest
+python scripts/vendor.py --check # preview the pinned set, no changes
+```
+
 ## Support development
 
 ShelfBridge is free and open source. If it's useful to you, you can support its

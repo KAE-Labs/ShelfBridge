@@ -15,12 +15,25 @@ import urllib.error
 
 from calibre_plugins.shelf_bridge.adapters.base import BaseServiceAdapter, ExportResult
 from calibre_plugins.shelf_bridge.columns import resolve_columns, build_rows
-from calibre_plugins.shelf_bridge.adapters.http import request_with_retry
+from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
+from calibre_plugins.shelf_bridge.adapters.http import request_with_retry, redact_secrets
 from calibre_plugins.shelf_bridge.auth.graph_token import get_valid_token, AuthExpiredError
 from calibre_plugins.shelf_bridge import oauth_apps
 
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 _SAFE_PATH = re.compile(r"^[\w/.\- ]+\.csv$")
+
+
+def _normalize_remote_path(raw):
+    """Return the cleaned OneDrive path, or raise ``ValueError`` on traversal.
+
+    Enforced at the point of use (not only in ``validate_prefs``) so a malformed
+    or traversal path can never reach the Graph request. (defense-in-depth)
+    """
+    cleaned = (raw or "/Calibre/catalog.csv").lstrip("/")
+    if ".." in cleaned.split("/") or not _SAFE_PATH.match(cleaned):
+        raise ValueError("OneDrive path contains invalid characters or traversal.")
+    return cleaned
 
 
 def _ssl_context():
@@ -47,11 +60,16 @@ class OneDriveAdapter(BaseServiceAdapter):
         return oauth_apps.onedrive_client_id(self.prefs.get("onedrive_client_id", ""))
 
     def _remote_path(self):
-        return self.prefs.get("onedrive_path", "/Calibre/catalog.csv").lstrip("/")
+        return _normalize_remote_path(self.prefs.get("onedrive_path", "/Calibre/catalog.csv"))
 
     def _build_csv_bytes(self, books):
         custom = (books[0].get("custom_columns") if books else None) or {}
         rows = build_rows(books, resolve_columns(self.prefs, custom))
+        # This is a CSV file that will be opened in a spreadsheet app, so
+        # neutralize formula-injection payloads in every cell. (The Sheets
+        # adapter shares build_rows() but writes via the RAW API, so it is not
+        # escaped here.)
+        rows = [[escape_csv_formula(cell) for cell in row] for row in rows]
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerows(rows)
@@ -59,7 +77,10 @@ class OneDriveAdapter(BaseServiceAdapter):
 
     def export(self, books, field_map):
         client_id = self._client_id()
-        remote_path = self._remote_path()
+        try:
+            remote_path = self._remote_path()
+        except ValueError as e:
+            return ExportResult(False, 0, self.prefs.get("onedrive_path", ""), [str(e)])
         try:
             access_token = get_valid_token(client_id, self.prefs)
         except AuthExpiredError as e:
@@ -73,9 +94,11 @@ class OneDriveAdapter(BaseServiceAdapter):
                 web_url = self._upload_large(csv_bytes, remote_path, access_token)
         except urllib.error.HTTPError as e:
             detail = e.read().decode() if hasattr(e, "read") else str(e)
-            return ExportResult(False, 0, remote_path, [f"OneDrive upload failed: {detail}"])
+            return ExportResult(False, 0, remote_path,
+                                [redact_secrets(f"OneDrive upload failed: {detail}")])
         except Exception as e:
-            return ExportResult(False, 0, remote_path, [f"OneDrive upload failed: {e}"])
+            return ExportResult(False, 0, remote_path,
+                                [redact_secrets(f"OneDrive upload failed: {e}")])
 
         return ExportResult(
             success=True,

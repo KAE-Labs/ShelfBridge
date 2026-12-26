@@ -13,18 +13,54 @@ if _vendor.is_dir() and str(_vendor) not in sys.path:
 from calibre.customize import InterfaceActionBase
 
 
+def _safe_vendor_cache():
+    """Return a user-private cache dir for extracted vendored deps, or None.
+
+    Security: the extracted dir is placed on ``sys.path`` *ahead of the stdlib*,
+    so it must not be attacker-writable. A world-writable shared location like
+    ``/tmp`` lets a local attacker pre-plant e.g. ``keyring.py`` and have it
+    imported into the victim's Calibre process. We therefore prefer Calibre's
+    per-user config dir, fall back to a per-uid temp dir created ``0700``, and
+    refuse a pre-existing dir that is a symlink or not owned by us.
+    """
+    import os
+    import tempfile
+
+    try:
+        from calibre.constants import config_dir
+        base = os.path.join(config_dir, "plugins", "shelf_bridge-vendor")
+    except Exception:
+        uid = getattr(os, "getuid", lambda: "user")()
+        base = os.path.join(tempfile.gettempdir(), "shelf_bridge_vendor_%s" % uid)
+    try:
+        if os.path.islink(base):
+            return None  # refuse to follow a planted symlink
+        if os.path.isdir(base) and hasattr(os, "getuid"):
+            if os.stat(base).st_uid != os.getuid():
+                return None  # dir exists but is owned by someone else
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        if hasattr(os, "chmod"):
+            os.chmod(base, 0o700)
+    except Exception:
+        return None
+    return base
+
+
 def _extract_vendor_from_zip(zip_path):
     """Extract bundled vendor/ from the plugin zip to a cache dir, add to path.
 
     Calibre loads plugins from the zip in memory, so an in-zip ``vendor/`` can't
-    be placed on ``sys.path`` directly. We extract it once to a stable temp dir.
-    Returns the cache dir, or None if there is nothing to extract.
+    be placed on ``sys.path`` directly. We extract it once to a user-private dir
+    (see :func:`_safe_vendor_cache`). Returns the cache dir, or None if there is
+    nothing to extract / no safe location.
     """
     import os
     import zipfile
-    import tempfile
 
-    cache = os.path.join(tempfile.gettempdir(), "shelf_bridge_vendor")
+    cache = _safe_vendor_cache()
+    if cache is None:
+        return None
+    cache_root = os.path.realpath(cache)
     try:
         with zipfile.ZipFile(zip_path) as z:
             members = [n for n in z.namelist()
@@ -32,7 +68,13 @@ def _extract_vendor_from_zip(zip_path):
             if not members:
                 return None
             for m in members:
-                target = os.path.join(cache, *m.split("/")[1:])  # strip 'vendor/'
+                parts = m.split("/")[1:]  # strip 'vendor/'
+                if not parts:
+                    continue
+                target = os.path.join(cache, *parts)
+                # zip-slip guard: the resolved target must stay inside cache.
+                if not os.path.realpath(target).startswith(cache_root + os.sep):
+                    continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 if not os.path.exists(target):
                     with z.open(m) as src, open(target, "wb") as dst:

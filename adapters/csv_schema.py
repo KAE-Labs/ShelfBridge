@@ -43,6 +43,30 @@ def strip_html(value):
     return parser.text().strip()
 
 
+# Leading characters that make a spreadsheet interpret a cell as a formula.
+# Book metadata often originates from untrusted sources (fetched online, embedded
+# in downloaded ebooks), so a title/comment like ``=cmd|'/c calc'!A1`` would run
+# as a formula (or trigger DDE) when the exported CSV is opened in Excel /
+# LibreOffice / Google Sheets. (CWE-1236 — CSV formula injection.)
+_FORMULA_LEADERS = "=+-@\t\r"
+
+
+def escape_csv_formula(value):
+    """Neutralize CSV/DDE formula injection for a single cell.
+
+    Prefixes a leading formula character with a single quote, which forces the
+    spreadsheet app to treat the cell as literal text. Non-string values (ints,
+    None) can't carry a formula payload and are returned unchanged.
+
+    Only applied when *writing CSV files*. The Google Sheets adapter writes via
+    the API with ``valueInputOption=RAW`` (values stored as literal text), so it
+    must NOT be double-escaped there.
+    """
+    if isinstance(value, str) and value and value[0] in _FORMULA_LEADERS:
+        return "'" + value
+    return value
+
+
 def _gr_date(iso_date):
     """Goodreads wants YYYY/MM/DD, not ISO YYYY-MM-DD. (review C4)"""
     if not iso_date:
@@ -59,7 +83,7 @@ def goodreads_row(b):
     review = strip_html(b.get("comments"))
     read_date = _gr_date(read_dates[0] if read_dates else "")
 
-    return {
+    row = {
         "Title": b.get("title", ""),
         "Author": "; ".join(b.get("authors", [])),
         "ISBN": b.get("isbn") or "",
@@ -82,3 +106,4 @@ def goodreads_row(b):
         "Read Count": str(len(read_dates)) if (shelf == "read" and read_dates) else ("1" if shelf == "read" else ""),
         "Owned Copies": "1",
     }
+    return {k: escape_csv_formula(v) for k, v in row.items()}

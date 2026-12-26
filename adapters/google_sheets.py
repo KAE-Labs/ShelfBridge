@@ -10,6 +10,7 @@ All HTTP goes through :meth:`_request` (the single seam tests stub) and is
 wrapped in ``request_with_retry`` for 429/5xx backoff.
 """
 import json
+import re
 import ssl
 import urllib.request
 import urllib.parse
@@ -17,11 +18,14 @@ import urllib.error
 
 from calibre_plugins.shelf_bridge.adapters.base import BaseServiceAdapter, ExportResult
 from calibre_plugins.shelf_bridge.columns import resolve_columns, build_rows
-from calibre_plugins.shelf_bridge.adapters.http import request_with_retry
+from calibre_plugins.shelf_bridge.adapters.http import request_with_retry, redact_secrets
 from calibre_plugins.shelf_bridge.auth.google_token import get_valid_token, AuthExpiredError
 from calibre_plugins.shelf_bridge import oauth_apps
 
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
+# Google spreadsheet IDs are URL-path-safe tokens; anything else is invalid and
+# must never be interpolated raw into an API URL.
+_SHEET_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _ssl_context():
@@ -67,6 +71,9 @@ class GoogleSheetsAdapter(BaseServiceAdapter):
 
     def export(self, books, field_map):
         sheet_id = self.prefs.get("google_spreadsheet_id", "")
+        if not _SHEET_ID_RE.match(sheet_id or ""):
+            return ExportResult(False, 0, sheet_id, ["Google Spreadsheet ID is missing or invalid."])
+        sid = urllib.parse.quote(sheet_id, safe="")
         client_id = self._client_id()
         client_secret = self._client_secret()
         try:
@@ -77,19 +84,21 @@ class GoogleSheetsAdapter(BaseServiceAdapter):
         name = urllib.parse.quote(self._sheet_name())
         try:
             # Clear existing contents, then write header + rows fresh (idempotent).
-            self._request("POST", f"{SHEETS_API}/{sheet_id}/values/{name}!A:Z:clear", token, {})
+            self._request("POST", f"{SHEETS_API}/{sid}/values/{name}!A:Z:clear", token, {})
             self._request(
                 "PUT",
-                f"{SHEETS_API}/{sheet_id}/values/{name}!A1?valueInputOption=RAW",
+                f"{SHEETS_API}/{sid}/values/{name}!A1?valueInputOption=RAW",
                 token,
                 {"range": f"{self._sheet_name()}!A1", "majorDimension": "ROWS",
                  "values": self._rows(books)},
             )
         except urllib.error.HTTPError as e:
             detail = e.read().decode() if hasattr(e, "read") else str(e)
-            return ExportResult(False, 0, sheet_id, [f"Google Sheets write failed: {detail}"])
+            return ExportResult(False, 0, sheet_id,
+                                [redact_secrets(f"Google Sheets write failed: {detail}")])
         except Exception as e:
-            return ExportResult(False, 0, sheet_id, [f"Google Sheets write failed: {e}"])
+            return ExportResult(False, 0, sheet_id,
+                                [redact_secrets(f"Google Sheets write failed: {e}")])
 
         return ExportResult(
             success=True,
@@ -105,8 +114,11 @@ class GoogleSheetsAdapter(BaseServiceAdapter):
             errors.append("Google Client ID is required.")
         if not self._client_secret():
             errors.append("Google Client Secret is required.")
-        if not self.prefs.get("google_spreadsheet_id"):
+        sid = self.prefs.get("google_spreadsheet_id", "")
+        if not sid:
             errors.append("Google Spreadsheet ID is required.")
+        elif not _SHEET_ID_RE.match(sid):
+            errors.append("Google Spreadsheet ID contains invalid characters.")
         if not credential_store.get_secret("google_token", self.prefs):
             errors.append("Google Sheets is not authorized. Click 'Authorize' in settings.")
         return errors
@@ -114,9 +126,12 @@ class GoogleSheetsAdapter(BaseServiceAdapter):
     def test_connection(self):
         try:
             sheet_id = self.prefs.get("google_spreadsheet_id", "")
+            if not _SHEET_ID_RE.match(sheet_id or ""):
+                return False, "Google Spreadsheet ID is missing or invalid."
+            sid = urllib.parse.quote(sheet_id, safe="")
             token = get_valid_token(self._client_id(), self._client_secret(), self.prefs)
             info = self._request(
-                "GET", f"{SHEETS_API}/{sheet_id}?fields=properties.title", token)
+                "GET", f"{SHEETS_API}/{sid}?fields=properties.title", token)
             title = info.get("properties", {}).get("title", "spreadsheet")
             return True, f"Connected to Google Sheet: {title}"
         except Exception as e:

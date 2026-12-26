@@ -1,0 +1,44 @@
+# Vendored runtime dependencies  -  the single source of truth for vendor/.
+#
+# The plugin bundles these into vendor/ so Calibre (which has no pip) can import
+# them. Rebuild the folder from THIS file with `python scripts/vendor.py`, which
+# wipes vendor/ and reinstalls exactly the pins below  -  so nothing unaudited or
+# unused can drift in.
+#
+# The plugin's own networking is stdlib `urllib` only. The ONLY third-party
+# imports are `keyring` (secure token storage) and `certifi` (CA bundle); every
+# other line here is a transitive dependency of keyring.
+#
+# Deliberately NOT vendored (previously present, unused by any import  -  verified
+# with grep): httpx, httpcore, h11, anyio, idna. Do not add them back.
+
+# -- Core (imported directly) ------------------------------------------------
+certifi==2026.5.20
+keyring==25.7.0
+
+# -- keyring transitive deps (all platforms) ---------------------------------
+jaraco.classes==3.4.0
+jaraco.context==6.1.2
+jaraco.functools==4.5.0
+more-itertools==11.1.0
+
+# -- keyring entry-point discovery on Python < 3.12 --------------------------
+# keyring>=25 needs the importlib.metadata `group=` API, which is stdlib only on
+# 3.10+. Older Calibre builds ship 3.8/3.9, where this backport is required or
+# keyring cannot enumerate backends and silently falls back to PLAINTEXT.
+importlib_metadata>=8.0.0; python_version < "3.12"
+
+# -- Windows keyring backend (Credential Manager) ----------------------------
+pywin32-ctypes==0.2.3; sys_platform == "win32"
+
+# -- Linux keyring backend (Secret Service) -- REQUIRED ----------------------
+# These were MISSING from the previously-shipped vendor set, which is why Linux
+# users got no functional keyring backend and tokens fell back to the plaintext
+# prefs file. They are now part of the required vendored set: run scripts/vendor.py
+# ON LINUX so the Secret Service backend is bundled and tokens are encrypted at
+# rest. `secretstorage` pulls in `cryptography` (a large binary wheel), included
+# here deliberately. The warned plaintext fallback still applies only if no
+# secret service is running at runtime.
+SecretStorage>=3.3.3; sys_platform == "linux"
+jeepney>=0.8.0; sys_platform == "linux"
+cryptography>=42.0.0; sys_platform == "linux"

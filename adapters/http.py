@@ -13,12 +13,23 @@ Policy:
 
 ``sleep`` is injectable so tests run without waiting.
 """
+import re
 import time
 import urllib.error
 
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 DEFAULT_MAX_RETRIES = 5
 DEFAULT_BASE_DELAY = 0.5
+
+# Token-like runs (bearer tokens, refresh tokens, the auth query on OneDrive
+# upload-session URLs). Redacted from any error text before it reaches a log,
+# the UI, or the persisted export summary.
+_SECRET_RE = re.compile(r"[A-Za-z0-9_\-+/]{24,}={0,2}")
+
+
+def redact_secrets(text):
+    """Return ``text`` with token-like substrings replaced by ``[REDACTED]``."""
+    return _SECRET_RE.sub("[REDACTED]", str(text))
 
 
 def _backoff_seconds(err, attempt, base_delay):

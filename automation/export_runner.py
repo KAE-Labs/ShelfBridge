@@ -10,10 +10,9 @@ Differences from the original sketch:
 - The persisted ``_last_export_summary`` is scrubbed of token-like strings and
   truncated so credentials / API noise do not land in the prefs file. (review M3)
 """
-import re
-
 from calibre_plugins.shelf_bridge.books import extract_books
 from calibre_plugins.shelf_bridge.adapters import get_adapter
+from calibre_plugins.shelf_bridge.adapters.http import redact_secrets
 from calibre_plugins.shelf_bridge.export_scope import resolve_search, ExportScopeError
 from calibre_plugins.shelf_bridge.prefs import prefs
 
@@ -26,15 +25,12 @@ except Exception:  # pragma: no cover
         warn = warning = error = debug = info
     log = _Log()
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_\-+/]{24,}={0,2}")
-
-
 def _scrub_summary(summary):
     import copy
     s = copy.deepcopy(summary)
     for svc in s.get("results", {}).values():
         if isinstance(svc, dict) and svc.get("errors"):
-            svc["errors"] = [_TOKEN_RE.sub("[REDACTED]", str(e))[:200] for e in svc["errors"]]
+            svc["errors"] = [redact_secrets(e)[:200] for e in svc["errors"]]
     return s
 
 
