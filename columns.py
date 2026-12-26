@@ -4,7 +4,6 @@ Pure logic: which fields are available, how each field formats to a cell string,
 and how to build the header + data rows from a column configuration. Mirrors
 Calibre's catalog "Fields" selection (include/exclude, order, rename header).
 """
-from calibre_plugins.shelf_bridge.adapters.csv_schema import strip_html
 from calibre_plugins.shelf_bridge.read_dates import format_sessions
 
 # (field_key, default header) for standard BookDict fields, in a natural order.
@@ -77,6 +76,8 @@ def column_value(book, field):
         count = len(book.get("read_dates") or [])
         return str(count) if count else ""
     if field == "comments":
+        # Imported here because the adapters package imports this module.
+        from calibre_plugins.shelf_bridge.adapters.csv_schema import strip_html
         return strip_html(book.get("comments"))
     if field == "identifiers":
         ids = book.get("identifiers") or {}

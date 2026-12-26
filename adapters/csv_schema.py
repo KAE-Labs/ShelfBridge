@@ -52,10 +52,13 @@ def strip_html(value):
 # Full-width variants count too: Excel treats them like the ASCII characters.
 _FORMULA_START = re.compile(r"[\t\r\n]|\s*[=+\-@＝＋－＠]")
 # Where ";" is the list separator, Excel splits a comma-separated file on
-# semicolons, so a formula can also start mid-value. "+" and "-" need something
-# formula-like after them, to leave text such as ";-)" alone.
+# semicolons and ignores our quoting, so a formula can also start after a
+# semicolon, tab or line break inside a value. "+" and "-" are left alone in
+# plain text such as ";-)" or a "- item" list.
 _FORMULA_AFTER_SEPARATOR = re.compile(
-    r"([;\t]\s*)(?=[=@＝＠]|[+\-＋－]\s*[\w(\"'+\-=@])")
+    r"([;\t\r\n][\s\"]*)"
+    r"(?=[=@＝＠]"
+    r"|[+\-＋－](?!\s*\)|\s+[^;\t\r\n|!(=@]*(?:[;\t\r\n]|$)))")
 
 
 def escape_csv_formula(value):

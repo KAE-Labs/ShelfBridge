@@ -130,3 +130,26 @@ def test_escape_csv_formula_covers_semicolon_locales():
     assert escape_csv_formula("Dune; -2+3") == "Dune; '-2+3"
     for text in ("Loved it ;-)", "2022-08-24,2022-08-25;,2023-02-19", "a; b", "x = y"):
         assert escape_csv_formula(text) == text
+
+
+def test_no_formula_cells_when_csv_is_split_on_semicolons():
+    """Read the file the way Excel does where ";" is the list separator."""
+    import csv
+    import io
+    from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
+    formulas = ("=1+1", "@SUM(A1)", "+1+2", "-2+3", "-.5+1", "-$A$1", "-{1}", "＝1+1",
+                "- cmd|'/c calc'!A1", "+ SUM(A1)")
+    for formula in formulas:
+        for before in ("", "x;", "x; ", "x\t", "x\n", "x\r\n", 'x;"', 'x\n "', "x;;"):
+            buf = io.StringIO()
+            csv.writer(buf).writerow(["first", escape_csv_formula(before + formula + ";end"), "last"])
+            for delimiter in (",", ";", "\t"):
+                for row in csv.reader(io.StringIO(buf.getvalue(), newline=""), delimiter=delimiter):
+                    for cell in row:
+                        assert cell.lstrip(' \t\r\n"')[:1] not in tuple("=+-@＝＋－＠"), (before + formula, cell)
+
+
+def test_plain_text_lists_are_not_altered():
+    from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
+    for text in ("Pros:\n- great plot\n- short", "good; - mostly", "fun ;-)"):
+        assert escape_csv_formula(text) == text
