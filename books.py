@@ -5,11 +5,26 @@ dicts produced here and must never touch ``db`` directly.
 """
 from calibre.db.cache import Cache
 
+from calibre_plugins.shelf_bridge.read_dates import (
+    DEFAULT_COLUMN, finish_dates, parse_sessions,
+)
 
-def extract_books(db, search=""):
+try:
+    from calibre.utils.logging import default_log as log
+except Exception:  # pragma: no cover
+    class _Log:
+        def info(self, *a, **k):
+            pass
+        warn = warning = error = debug = info
+    log = _Log()
+
+
+def extract_books(db, search="", read_dates_column=DEFAULT_COLUMN):
     """Return books from the Calibre library as a list of BookDict dicts.
 
     ``search`` is an optional Calibre search string (e.g. ``tags:fiction``).
+    ``read_dates_column`` is the custom column holding each book's reading
+    history (see :mod:`read_dates` for the accepted formats).
     """
     ids = db.search(search) if search else db.all_book_ids()
 
@@ -32,6 +47,10 @@ def extract_books(db, search=""):
             or mi.isbn
         )
         custom = custom_by_id.get(bid, {})
+        sessions, skipped = parse_sessions(custom.get(read_dates_column))
+        if skipped:
+            log.warn("[ShelfBridge] Book %s: ignored %d unreadable entries in %s"
+                     % (bid, len(skipped), read_dates_column))
         books.append({
             "calibre_id":     bid,
             "title":          mi.title or "Untitled",
@@ -44,18 +63,14 @@ def extract_books(db, search=""):
             "series":         mi.series,
             "series_index":   mi.series_index,
             "rating":         mi.rating,
-            "read_dates":     _fmt_dates(custom.get("#read_date")),
+            "read_dates":     finish_dates(sessions),  # newest first
+            "read_sessions":  sessions,                # (start, finish), oldest first
             "languages":      list(mi.languages or []),
             "identifiers":    identifiers,
             "comments":       mi.comments,
             "custom_columns": custom,
         })
     return books
-
-
-def _fmt_dates(val):
-    """Format a date-like custom value as a list of ISO date strings."""
-    return [val.isoformat()] if val else []
 
 
 def _bulk_custom(db, fields, ids):

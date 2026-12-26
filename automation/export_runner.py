@@ -11,6 +11,7 @@ Differences from the original sketch:
   truncated so credentials / API noise do not land in the prefs file. (review M3)
 """
 from calibre_plugins.shelf_bridge.books import extract_books
+from calibre_plugins.shelf_bridge.read_dates import DEFAULT_COLUMN
 from calibre_plugins.shelf_bridge.adapters import get_adapter
 from calibre_plugins.shelf_bridge.adapters.http import redact_secrets
 from calibre_plugins.shelf_bridge.export_scope import resolve_search, ExportScopeError
@@ -51,7 +52,7 @@ def run_export_headless(db, reason="manual", services_override=None):
                                for svc in services}}
         prefs["_last_export_summary"] = _scrub_summary(summary)
         return summary
-    books = extract_books(db, search)
+    books = extract_books(db, search, prefs.get("read_dates_column") or DEFAULT_COLUMN)
     field_maps = prefs.get("field_maps", {})
 
     summary = {"trigger": reason, "total_books": len(books), "results": {}}

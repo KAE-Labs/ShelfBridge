@@ -7,6 +7,7 @@ from calibre_plugins.shelf_bridge.ui.qt import (
 )
 from calibre_plugins.shelf_bridge.prefs import prefs
 from calibre_plugins.shelf_bridge import columns as C
+from calibre_plugins.shelf_bridge.read_dates import DEFAULT_COLUMN, is_supported_column
 
 
 class ExportPanel(QWidget):
@@ -31,6 +32,18 @@ class ExportPanel(QWidget):
         holder = QWidget(); holder.setLayout(row)
         sform.addRow(holder)
         layout.addWidget(scope)
+
+        # ── Reading history ───────────────────────────────────────────────
+        reads = QGroupBox("Reading history (all services)")
+        rform = QFormLayout(reads)
+        self.read_combo = QComboBox()
+        self.read_combo.addItems(self._read_date_columns())
+        rform.addRow("Read dates column:", self.read_combo)
+        hint = QLabel("Use a date column for one date, or a text column for several: "
+                      "start,finish;start,finish")
+        hint.setWordWrap(True)
+        rform.addRow(hint)
+        layout.addWidget(reads)
 
         # ── Columns ───────────────────────────────────────────────────────
         colbox = QGroupBox("Columns (Google Sheets & OneDrive)")
@@ -61,6 +74,16 @@ class ExportPanel(QWidget):
             return {k: None for k in md}
         except Exception:
             return {}
+
+    def _read_date_columns(self):
+        """Usable custom columns, always including the default and saved ones."""
+        names = {DEFAULT_COLUMN, prefs.get("read_dates_column") or DEFAULT_COLUMN}
+        try:
+            md = self.gui.current_db.new_api.field_metadata.custom_field_metadata()
+            names.update(k for k in md if is_supported_column(md[k]))
+        except Exception:
+            pass  # no library open
+        return sorted(names)
 
     # columns table ---------------------------------------------------------
     def _row(self, field, header, enabled):
@@ -103,6 +126,8 @@ class ExportPanel(QWidget):
         idx = self.vl_combo.findText(name)
         if idx >= 0:
             self.vl_combo.setCurrentIndex(idx)
+        self.read_combo.setCurrentIndex(
+            self.read_combo.findText(prefs.get("read_dates_column") or DEFAULT_COLUMN))
         # columns: saved order, then append any unseen available fields (disabled)
         custom = self._custom_columns()
         saved = C.resolve_columns(prefs, custom) or C.default_columns()
@@ -117,6 +142,7 @@ class ExportPanel(QWidget):
     def save(self):
         prefs["export_mode"] = "virtual_library" if self.rb_vl.isChecked() else "all"
         prefs["export_virtual_library"] = self.vl_combo.currentText() if self.rb_vl.isChecked() else ""
+        prefs["read_dates_column"] = self.read_combo.currentText()
         cols = []
         for r in range(self.table.rowCount()):
             field, header, enabled = self._read_row(r)

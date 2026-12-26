@@ -5,6 +5,7 @@ and how to build the header + data rows from a column configuration. Mirrors
 Calibre's catalog "Fields" selection (include/exclude, order, rename header).
 """
 from calibre_plugins.shelf_bridge.adapters.csv_schema import strip_html
+from calibre_plugins.shelf_bridge.read_dates import format_sessions
 
 # (field_key, default header) for standard BookDict fields, in a natural order.
 STANDARD_FIELDS = [
@@ -18,7 +19,9 @@ STANDARD_FIELDS = [
     ("tags", "Tags"),
     ("series", "Series"),
     ("series_index", "Series Index"),
-    ("read_dates", "Date Read"),
+    ("read_dates", "Date Read"),            # most recent finish date
+    ("read_sessions", "All Read Dates"),    # start,finish;start,finish
+    ("read_count", "Times Read"),
     ("languages", "Languages"),
     ("comments", "Comments"),
     ("identifiers", "Identifiers"),
@@ -68,6 +71,11 @@ def column_value(book, field):
     if field == "read_dates":
         dates = book.get("read_dates") or []
         return dates[0] if dates else ""
+    if field == "read_sessions":
+        return format_sessions(book.get("read_sessions") or [])
+    if field == "read_count":
+        count = len(book.get("read_dates") or [])
+        return str(count) if count else ""
     if field == "comments":
         return strip_html(book.get("comments"))
     if field == "identifiers":

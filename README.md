@@ -19,8 +19,8 @@ CSV, a Google Sheet, or a CSV uploaded to Microsoft OneDrive.
 | **Google Sheets** | Writes your catalog as rows into a Google Sheet you own | A free Google Cloud OAuth client (see below) |
 | **OneDrive** | Builds the Goodreads CSV and uploads it to your OneDrive via Microsoft Graph | A free Microsoft app registration (see below) |
 
-> Books are marked **Read** when they have a rating or a `#read_date`, otherwise
-> **To read**.
+> Books are marked **Read** when they have a rating or a finish date in your
+> [read dates column](#read-dates-and-re-reads), otherwise **To read**.
 
 ## Features
 
@@ -75,6 +75,35 @@ On the **Automation** tab you can:
 - **Export on a schedule** — every 15 / 30 / 60 / 360 minutes, or daily.
 - Choose which services are included, and whether to show a notification after
   each automatic export.
+
+### Read dates and re-reads
+
+ShelfBridge takes reading dates from a Calibre custom column. The default is
+`#read_date`; to use another, open the **Export** tab and change **Read dates
+column**. Two column types work:
+
+- **Date** — one finish date per book.
+- **Text** or **Long text** — any number of reads, as `start,finish` pairs
+  separated by semicolons. The start can be blank:
+
+  ```text
+  2022-08-24,2022-08-25;,2023-02-19;2024-04-05,2024-04-06
+  ```
+
+  Don't use a tag-like text column (comma-separated values). Calibre splits
+  those on commas, which breaks up the pairs.
+
+For **Google Sheets** and **OneDrive**, the **Export** tab has three columns you
+can turn on:
+
+| Column | Contents |
+| --- | --- |
+| Date Read | The most recent finish date |
+| All Read Dates | Every read, in the format above |
+| Times Read | The number of finished reads |
+
+The **Goodreads / StoryGraph** format has room for only one date per book, so
+that file gets the most recent finish date plus the read count.
 
 ## Setting up Google Sheets
 
@@ -181,7 +210,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report issues.
 
 The plugin's own code uses only the Python standard library plus `keyring`
 (secure token storage) and `certifi`. Those and their transitive dependencies
-are bundled into `vendor/`, which is built reproducibly from the pinned
+are bundled into `vendor/`, which is built from the version- and hash-pinned
 [`requirements-vendor.txt`](requirements-vendor.txt):
 
 ```bash

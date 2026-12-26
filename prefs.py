@@ -16,6 +16,7 @@ prefs.defaults = {
     "export_mode": "all",                 # "all" | "virtual_library"
     "export_virtual_library": "",         # VL name when export_mode == "virtual_library"
     "export_columns": [],                 # ordered [{field, header, enabled}]; [] = default set
+    "read_dates_column": "#read_date",    # custom column holding the reading history
 
     # ── Goodreads / StoryGraph ────────────────────────────────────────────
     "goodreads_output_path": "",
