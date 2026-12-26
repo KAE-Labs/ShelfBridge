@@ -15,7 +15,7 @@
 # with grep): httpx, httpcore, h11, anyio, idna. Do not add them back.
 
 # -- Core (imported directly) ------------------------------------------------
-certifi==2026.5.20
+certifi==2026.10.18
 keyring==25.7.0
 
 # -- Transitive, held at reviewed versions -----------------------------------
