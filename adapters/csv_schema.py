@@ -6,7 +6,7 @@ reached into ``GoodreadsAdapter._map_book``, a private sibling method.)
 
 StoryGraph accepts this exact format, so it reuses it unchanged.
 """
-import re
+import unicodedata
 from html.parser import HTMLParser
 
 GOODREADS_COLUMNS = [
@@ -44,40 +44,51 @@ def strip_html(value):
     return parser.text().strip()
 
 
-# Leading characters that make a spreadsheet interpret a cell as a formula.
-# Book metadata often originates from untrusted sources (fetched online, embedded
-# in downloaded ebooks), so a title/comment like ``=cmd|'/c calc'!A1`` would run
-# as a formula (or trigger DDE) when the exported CSV is opened in Excel /
-# LibreOffice / Google Sheets. (CWE-1236 — CSV formula injection.)
-# Full-width variants count too: Excel treats them like the ASCII characters.
-_FORMULA_START = re.compile(r"[\t\r\n]|\s*[=+\-@＝＋－＠]")
-# Where ";" is the list separator, Excel splits a comma-separated file on
-# semicolons and ignores our quoting, so a formula can also start after a
-# semicolon, tab or line break inside a value. "+" and "-" are left alone in
-# plain text such as ";-)" or a "- item" list.
-_FORMULA_AFTER_SEPARATOR = re.compile(
-    r"([;\t\r\n][\s\"]*)"
-    r"(?=[=@＝＠]"
-    r"|[+\-＋－](?!\s*\)|\s+[^;\t\r\n|!(=@]*(?:[;\t\r\n]|$)))")
+# Book metadata often comes from untrusted sources (fetched online, embedded in
+# downloaded ebooks), so a title like ``=cmd|'/c calc'!A1`` could run as a
+# formula when the exported CSV is opened in a spreadsheet. (CWE-1236)
+_FORMULA_LEADERS = "=+-@＝＋－＠"
+# Characters that can start a new cell or row. Where ";" is the list separator,
+# Excel splits our file on semicolons and ignores the quoting around a value, so
+# a formula can start in the middle of one.
+_CELL_BREAKS = ";\t\r\n"
+
+
+def _is_ignorable(ch):
+    """True for characters that may sit between a cell's start and a formula."""
+    return ch == '"' or ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf")
 
 
 def escape_csv_formula(value):
-    """Neutralize CSV/DDE formula injection for a single cell.
+    """Neutralize CSV/DDE formula injection in a single cell.
 
-    Prefixes a leading formula character with a single quote, which forces the
-    spreadsheet app to treat the cell as literal text. Non-string values (ints,
-    None) can't carry a formula payload and are returned unchanged.
+    Wherever a spreadsheet could start a cell, a formula character gets a single
+    quote in front, which makes the cell literal text. Two common pieces of
+    plain text are treated separately: the hyphen of a "- item" list becomes an
+    en dash, and ";-)" is kept, since "-)" can't begin a valid formula.
 
     Only applied when *writing CSV files*. The Google Sheets adapter writes via
     the API with ``valueInputOption=RAW`` (values stored as literal text), so it
-    must NOT be double-escaped there.
+    must NOT be escaped there. Non-string values are returned unchanged.
     """
     if not isinstance(value, str):
         return value
-    start = _FORMULA_START.match(value)
-    lead = start.group() if start else ""
-    rest = _FORMULA_AFTER_SEPARATOR.sub(r"\1'", value[len(lead):])
-    return ("'" if start else "") + lead + rest
+    out = []
+    at_start = True
+    for i, ch in enumerate(value):
+        if at_start and ch in _FORMULA_LEADERS:
+            following = value[i + 1:i + 2]
+            if ch == "-" and following == " ":
+                ch = "–"
+            elif not (ch in "+-" and following == ")"):
+                out.append("'")
+            at_start = False
+        elif ch in _CELL_BREAKS:
+            at_start = True
+        elif at_start:
+            at_start = _is_ignorable(ch)
+        out.append(ch)
+    return "".join(out)
 
 
 def _gr_date(iso_date):

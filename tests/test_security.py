@@ -8,8 +8,8 @@ def test_escape_csv_formula_neutralizes_leaders():
     from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
     for payload in ("=cmd|'/c calc'!A1", "+1+2", "-2+3", "@SUM(A1)", "\t=1", "\r=1"):
         out = escape_csv_formula(payload)
-        assert out.startswith("'"), f"{payload!r} was not neutralized"
-        assert out == "'" + payload
+        assert out.lstrip()[0] == "'", f"{payload!r} was not neutralized"
+        assert out.replace("'", "", 1) == payload
 
 
 def test_escape_csv_formula_leaves_safe_values_untouched():
@@ -120,36 +120,45 @@ def test_google_sheets_export_error_body_is_redacted(monkeypatch):
 
 def test_escape_csv_formula_covers_disguised_leaders():
     from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
-    for payload in ("  =1+1", "\n=1+1", "＝1+1", "＠SUM(A1)"):
-        assert escape_csv_formula(payload) == "'" + payload
+    assert escape_csv_formula("  =1+1") == "  '=1+1"
+    assert escape_csv_formula("\n=1+1") == "\n'=1+1"
+    assert escape_csv_formula("\u200b＝1+1") == "\u200b'＝1+1"
+    assert escape_csv_formula("Dune;=1+1") == "Dune;'=1+1"
+    assert escape_csv_formula('x; "=1+1') == 'x; "\'=1+1'
 
 
-def test_escape_csv_formula_covers_semicolon_locales():
+def test_plain_text_stays_readable():
     from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
-    assert escape_csv_formula("Dune;=cmd|'/c calc'!A1") == "Dune;'=cmd|'/c calc'!A1"
-    assert escape_csv_formula("Dune; -2+3") == "Dune; '-2+3"
-    for text in ("Loved it ;-)", "2022-08-24,2022-08-25;,2023-02-19", "a; b", "x = y"):
+    assert escape_csv_formula("Pros:\n- plot\n- short") == "Pros:\n– plot\n– short"
+    for text in ("fun ;-)", "a; b", "x = y", "well-read", "2022-08-24,2022-08-25;,2023-02-19"):
         assert escape_csv_formula(text) == text
 
 
-def test_no_formula_cells_when_csv_is_split_on_semicolons():
-    """Read the file the way Excel does where ";" is the list separator."""
+def test_no_cell_starts_a_formula_however_the_csv_is_split():
+    """Random rows, read back with each separator Excel might use."""
     import csv
     import io
+    import random
     from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
-    formulas = ("=1+1", "@SUM(A1)", "+1+2", "-2+3", "-.5+1", "-$A$1", "-{1}", "＝1+1",
-                "- cmd|'/c calc'!A1", "+ SUM(A1)")
-    for formula in formulas:
-        for before in ("", "x;", "x; ", "x\t", "x\n", "x\r\n", 'x;"', 'x\n "', "x;;"):
-            buf = io.StringIO()
-            csv.writer(buf).writerow(["first", escape_csv_formula(before + formula + ";end"), "last"])
-            for delimiter in (",", ";", "\t"):
-                for row in csv.reader(io.StringIO(buf.getvalue(), newline=""), delimiter=delimiter):
-                    for cell in row:
-                        assert cell.lstrip(' \t\r\n"')[:1] not in tuple("=+-@＝＋－＠"), (before + formula, cell)
+    rnd = random.Random(7)
+    alphabet = "=+-@＝－;,\t\n\r\"' \u00a0\u200ba1()|!"
+    for _ in range(20000):
+        row = [escape_csv_formula("".join(rnd.choices(alphabet, k=rnd.randint(0, 7))))
+               for _ in range(3)]
+        buf = io.StringIO()
+        csv.writer(buf).writerow(row)
+        for delimiter in ",;\t":
+            for parsed in csv.reader(io.StringIO(buf.getvalue(), newline=""), delimiter=delimiter):
+                for cell in parsed:
+                    text = cell.lstrip(' \t\r\n"\u00a0\u200b')
+                    safe = text[:2] in ("-)", "+)")
+                    assert safe or text[:1] not in tuple("=+-@＝＋－＠"), (row, cell)
 
 
-def test_plain_text_lists_are_not_altered():
+def test_escaping_long_text_is_fast():
+    import time
     from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
-    for text in ("Pros:\n- great plot\n- short", "good; - mostly", "fun ;-)"):
-        assert escape_csv_formula(text) == text
+    start = time.perf_counter()
+    for filler in ("\n", " ", ";", ";- a"):
+        escape_csv_formula(filler * 200_000)
+    assert time.perf_counter() - start < 5
