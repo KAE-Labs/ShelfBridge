@@ -116,3 +116,17 @@ def test_google_sheets_export_error_body_is_redacted(monkeypatch):
     joined = " ".join(result.errors)
     assert leaked not in joined            # raw API body did not leak to the caller/UI
     assert "[REDACTED]" in joined
+
+
+def test_escape_csv_formula_covers_disguised_leaders():
+    from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
+    for payload in ("  =1+1", "\n=1+1", "＝1+1", "＠SUM(A1)"):
+        assert escape_csv_formula(payload) == "'" + payload
+
+
+def test_escape_csv_formula_covers_semicolon_locales():
+    from calibre_plugins.shelf_bridge.adapters.csv_schema import escape_csv_formula
+    assert escape_csv_formula("Dune;=cmd|'/c calc'!A1") == "Dune;'=cmd|'/c calc'!A1"
+    assert escape_csv_formula("Dune; -2+3") == "Dune; '-2+3"
+    for text in ("Loved it ;-)", "2022-08-24,2022-08-25;,2023-02-19", "a; b", "x = y"):
+        assert escape_csv_formula(text) == text

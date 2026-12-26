@@ -5,6 +5,7 @@ Calibre has no pip, so third-party deps are bundled into vendor/ and added to
 sys.path at load time (see __init__.py). This script is the ONLY supported way
 to populate vendor/: it wipes the folder and reinstalls exactly the pinned set
 in requirements-vendor.txt, so unused or unaudited packages cannot drift in.
+That file is generated from requirements-vendor.in, which has the command.
 
 Usage:
     python scripts/vendor.py           # rebuild vendor/ for the current platform
@@ -47,6 +48,9 @@ def main():
     cmd = [
         sys.executable, "-m", "pip", "install",
         "--no-compile",            # no .pyc; Calibre compiles on load
+        "--require-hashes",        # refuse anything not in the lock file
+        "--no-deps",
+        "--only-binary=:all:",
         "--target", str(VENDOR),
         "-r", str(REQS),
     ]

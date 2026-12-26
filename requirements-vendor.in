@@ -1,0 +1,24 @@
+# Direct dependencies bundled into vendor/ (Calibre has no pip).
+#
+# requirements-vendor.txt is generated from this file. It pins every package,
+# including transitive ones, by version and hash for all platforms:
+#
+#   uv pip compile requirements-vendor.in --universal --python-version 3.10 \
+#       --generate-hashes --no-build -o requirements-vendor.txt
+#
+# Then rebuild vendor/ with `python scripts/vendor.py`.
+#
+# The plugin's own networking is stdlib `urllib` only. The ONLY third-party
+# imports are `keyring` (secure token storage) and `certifi` (CA bundle).
+#
+# Deliberately NOT vendored (previously present, unused by any import  -  verified
+# with grep): httpx, httpcore, h11, anyio, idna. Do not add them back.
+
+# -- Core (imported directly) ------------------------------------------------
+certifi==2026.5.20
+keyring==25.7.0
+
+# -- Transitive, held at reviewed versions -----------------------------------
+jaraco.functools==4.5.0
+more-itertools==11.1.0
+importlib_metadata<10; python_version < "3.12"

@@ -41,8 +41,8 @@ the tokens are **not** encrypted.
 ## CSV output safety
 
 Exported CSV files neutralize spreadsheet formula/DDE injection: any cell whose
-value would otherwise be interpreted as a formula (leading `=`, `+`, `-`, `@`,
-tab or carriage return) is prefixed so spreadsheet apps treat it as literal
+value would otherwise be interpreted as a formula (starting with `=`, `+`, `-`,
+`@`, a tab or a line break, including after a semicolon) is prefixed so spreadsheet apps treat it as literal
 text. This protects you when book metadata originates from an untrusted source.
 
 ## Transport security

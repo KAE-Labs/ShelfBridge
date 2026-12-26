@@ -6,6 +6,7 @@ reached into ``GoodreadsAdapter._map_book``, a private sibling method.)
 
 StoryGraph accepts this exact format, so it reuses it unchanged.
 """
+import re
 from html.parser import HTMLParser
 
 GOODREADS_COLUMNS = [
@@ -48,7 +49,13 @@ def strip_html(value):
 # in downloaded ebooks), so a title/comment like ``=cmd|'/c calc'!A1`` would run
 # as a formula (or trigger DDE) when the exported CSV is opened in Excel /
 # LibreOffice / Google Sheets. (CWE-1236 — CSV formula injection.)
-_FORMULA_LEADERS = "=+-@\t\r"
+# Full-width variants count too: Excel treats them like the ASCII characters.
+_FORMULA_START = re.compile(r"[\t\r\n]|\s*[=+\-@＝＋－＠]")
+# Where ";" is the list separator, Excel splits a comma-separated file on
+# semicolons, so a formula can also start mid-value. "+" and "-" need something
+# formula-like after them, to leave text such as ";-)" alone.
+_FORMULA_AFTER_SEPARATOR = re.compile(
+    r"([;\t]\s*)(?=[=@＝＠]|[+\-＋－]\s*[\w(\"'+\-=@])")
 
 
 def escape_csv_formula(value):
@@ -62,9 +69,12 @@ def escape_csv_formula(value):
     the API with ``valueInputOption=RAW`` (values stored as literal text), so it
     must NOT be double-escaped there.
     """
-    if isinstance(value, str) and value and value[0] in _FORMULA_LEADERS:
-        return "'" + value
-    return value
+    if not isinstance(value, str):
+        return value
+    start = _FORMULA_START.match(value)
+    lead = start.group() if start else ""
+    rest = _FORMULA_AFTER_SEPARATOR.sub(r"\1'", value[len(lead):])
+    return ("'" if start else "") + lead + rest
 
 
 def _gr_date(iso_date):
