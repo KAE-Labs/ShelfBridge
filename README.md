@@ -4,7 +4,7 @@
 
 # ShelfBridge
 
-[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ec6cb9?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/kaylaehman)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ec6cb9?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/KAE-Labs)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 A [Calibre](https://calibre-ebook.com/) desktop plugin that exports your book
@@ -221,7 +221,7 @@ python scripts/vendor.py --check # preview the pinned set, no changes
 ## Support development
 
 ShelfBridge is free and open source. If it's useful to you, you can support its
-development through **[GitHub Sponsors](https://github.com/sponsors/kaylaehman)** —
+development through **[GitHub Sponsors](https://github.com/sponsors/KAE-Labs)** —
 thank you!
 
 ## License
